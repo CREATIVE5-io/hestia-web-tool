@@ -107,6 +107,16 @@ export const MODBUS_CONSTANTS = {
   ADDR_ACTIVE_MODE: 0xC358,
   // How often the dongle refreshes CSQ (RSRP/SINR) and GPS from the NTN module. Saved to EEPROM.
   ADDR_CSQ_GPS_INTERVAL: 0xC35B,
+  // NTN service mode (input register): 1 = NIDD, 2 = UDP. Writing it (FC 0x06) needs
+  // SERVICE_MODE_UNLOCK_KEY written to ADDR_SERVICE_MODE_UNLOCK first and takes effect after an
+  // MCU reset (MCU_RESET_MAGIC to ADDR_MCU_RESET).
+  ADDR_SERVICE_MODE: 0xEB29,
+  SERVICE_MODE_NIDD: 1,
+  SERVICE_MODE_UDP: 2,
+  ADDR_SERVICE_MODE_UNLOCK: 0xFFD0,
+  SERVICE_MODE_UNLOCK_KEY: 0xAA55,
+  ADDR_MCU_RESET: 0xFD00,
+  MCU_RESET_MAGIC: 0xAA55,
   // UART passthrough switch: write 0x03 (MODE 3) to drop the dongle into direct AT command mode.
   ADDR_UART_MODE: 0xC350,
 

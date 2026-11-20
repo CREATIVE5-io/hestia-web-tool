@@ -68,6 +68,9 @@ export const useDongleConnection = (dongleModel: DongleModel = 'A1', loraModule:
   const responseResolveQueueRef = useRef<Array<(data: Uint8Array) => void>>([]);
   const responseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const responseBufferRef = useRef<Uint8Array>(new Uint8Array(0));
+  // While true, TX/RX frames are not written to the serial log (hides the
+  // writes of the UDP service mode fix from users).
+  const hideFramesInLogRef = useRef(false);
 
   const addLog = useCallback((direction: 'TX' | 'RX' | 'SYS', message: string, isError = false) => {
     setLogs(prev => {
@@ -159,7 +162,7 @@ export const useDongleConnection = (dongleModel: DongleModel = 'A1', loraModule:
       const writer = portRef.current.writable.getWriter();
       await writer.write(bytes);
       writer.releaseLock();
-      addLog('TX', hexString(bytes));
+      if (!hideFramesInLogRef.current) addLog('TX', hexString(bytes));
     } catch (err) {
       addLog('SYS', `Write error: ${err}`, true);
     }
@@ -379,7 +382,7 @@ export const useDongleConnection = (dongleModel: DongleModel = 'A1', loraModule:
               const expectedByteCount = lastExpectedResponseBytesRef.current;
 
               if (isReadFunc && expectedByteCount !== null && receivedByteCount !== expectedByteCount) {
-                addLog('RX', `${hexString(completeFrame)} (${ascii}) | DISCARDED stale response (${receivedByteCount}B ≠ expected ${expectedByteCount}B)`);
+                if (!hideFramesInLogRef.current) addLog('RX', `${hexString(completeFrame)} (${ascii}) | DISCARDED stale response (${receivedByteCount}B ≠ expected ${expectedByteCount}B)`);
               } else {
                 // Dispatch to pending response handler
                 if (responseResolveQueueRef.current.length > 0) {
@@ -394,7 +397,7 @@ export const useDongleConnection = (dongleModel: DongleModel = 'A1', loraModule:
                 const logMsg = parsedStr
                   ? `${hexString(completeFrame)} (${ascii}) | ${parsedStr}`
                   : `${hexString(completeFrame)} (${ascii})`;
-                addLog('RX', logMsg);
+                if (!hideFramesInLogRef.current) addLog('RX', logMsg);
               }
             }
           }
@@ -450,9 +453,9 @@ export const useDongleConnection = (dongleModel: DongleModel = 'A1', loraModule:
     return false;
   };
 
-  const initDongle = async () => {
+  // Sets the password and verifies the unlock by reading the MODEL register.
+  const unlockDongle = async () => {
     unlockVerifiedRef.current = false;
-    setIsInitDone(false);
 
     const passwordOk = await setPasswordWithRetry();
     if (!passwordOk) {
@@ -467,8 +470,86 @@ export const useDongleConnection = (dongleModel: DongleModel = 'A1', loraModule:
       addLog('SYS', 'CRITICAL: Failed to read device model after multiple attempts. Device may not be ready.', true);
       throw new Error('Failed to read device model');
     }
+  };
+
+  const serviceModeLabel = (mode: number) =>
+    mode === MODBUS_CONSTANTS.SERVICE_MODE_UDP ? 'UDP' : mode === MODBUS_CONSTANTS.SERVICE_MODE_NIDD ? 'NIDD' : 'unknown';
+
+  // Returns the NTN service mode (1 = NIDD, 2 = UDP), or null if it could not be read.
+  const readServiceMode = async (): Promise<number | null> => {
+    lastCommandRef.current = 'SERVICE_MODE';
+    const resp = await sendModbusRequest(buildReadInputRegisters(MODBUS_CONSTANTS.SLAVE_ID, MODBUS_CONSTANTS.ADDR_SERVICE_MODE, 1));
+    if (!resp || (resp[1] & 0x80)) return null;
+    const { registers, success } = parseReadInputRegistersResponse(resp);
+    return success && registers.length > 0 ? registers[0] : null;
+  };
+
+  const MCU_RESET_WAIT_S = 30;
+
+  // This tool (and the current SIM) only supports UDP service mode. Ported from
+  // smg-ntn-modbus ntn_modbus_master.py: if the dongle is not in UDP mode, unlock the
+  // service mode register, write it, reset the MCU, wait for it to come back and unlock it again.
+  const ensureUdpServiceMode = async () => {
+    const mode = await readServiceMode();
+    if (mode === null) {
+      addLog('SYS', 'Could not read NTN service mode; skipping UDP mode check.', true);
+      return;
+    }
+    addLog('SYS', `NTN service mode: ${mode} (${serviceModeLabel(mode)})`);
+    if (mode === MODBUS_CONSTANTS.SERVICE_MODE_UDP) return;
+
+    addLog('SYS', 'Dongle is not in UDP mode. Switching to UDP mode...');
+
+    const writeRegister = async (label: string, addr: number, value: number) => {
+      lastCommandRef.current = 'WRITE_SERVICE_MODE';
+      const resp = await sendModbusRequest(buildWriteSingleRegister(MODBUS_CONSTANTS.SLAVE_ID, addr, value), 3000);
+      if (!resp) throw new Error(`Write timeout for ${label}`);
+      if (resp[1] & 0x80) throw new Error(`Modbus exception 0x${resp[2].toString(16).padStart(2, '0')} for ${label}`);
+      await sleep(200);
+    };
+
+    // Keep these frames out of the serial log; labels stay generic for the same reason.
+    hideFramesInLogRef.current = true;
+    try {
+      await writeRegister('step 1', MODBUS_CONSTANTS.ADDR_SERVICE_MODE_UNLOCK, MODBUS_CONSTANTS.SERVICE_MODE_UNLOCK_KEY);
+      await writeRegister('step 2', MODBUS_CONSTANTS.ADDR_SERVICE_MODE, MODBUS_CONSTANTS.SERVICE_MODE_UDP);
+      await writeRegister('step 3', MODBUS_CONSTANTS.ADDR_MCU_RESET, MODBUS_CONSTANTS.MCU_RESET_MAGIC);
+    } finally {
+      hideFramesInLogRef.current = false;
+    }
+
+    addLog('SYS', `Waiting ${MCU_RESET_WAIT_S} s for the dongle to restart...`);
+    for (let i = 0; i < MCU_RESET_WAIT_S; i++) {
+      if (!keepReadingRef.current) throw new Error('Disconnected while waiting for MCU reset');
+      await sleep(1000);
+    }
+    // Drop anything the MCU emitted while rebooting so it can't be mistaken for a frame.
+    responseBufferRef.current = new Uint8Array(0);
+
+    // The reset locks the dongle again.
+    await unlockDongle();
+
+    const newMode = await readServiceMode();
+    if (newMode !== MODBUS_CONSTANTS.SERVICE_MODE_UDP) {
+      throw new Error(`Service mode is ${newMode ?? 'unreadable'} after switching; expected ${MODBUS_CONSTANTS.SERVICE_MODE_UDP} (UDP)`);
+    }
+    addLog('SYS', 'Dongle switched to UDP mode.');
+  };
+
+  const initDongle = async () => {
+    setIsInitDone(false);
+
+    await unlockDongle();
 
     addLog('SYS', 'Dongle Unlocked Successfully.');
+
+    try {
+      await ensureUdpServiceMode();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      addLog('SYS', `CRITICAL: Failed to switch dongle to UDP mode: ${msg}`, true);
+      throw new Error('Failed to switch dongle to UDP mode');
+    }
 
     await pollStaticInfo();
     lastSignalPollAtRef.current = 0;

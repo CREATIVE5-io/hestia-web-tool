@@ -30,6 +30,10 @@ Browser UI → Web Serial API (native or polyfill) → Modbus RTU (CRC16) → Ha
 
 `UplinkPanel` (full-width row above the Satellite Modem panel on the NTN Dongle tab) calls `sendUplinkData()` in useDongleConnection, ported from Hestia-sample-Python `--ud_data`: check 0xEA7D == 0 (uplink buffer free), write the UTF-8 payload as hex text + CRLF from 0xC550 (64 registers per FC 0x10 write), then wait up to 60 s for the ACK on 0xF060/0xF061 (`pollNtnReply()`, shared with `sendNtnModuleCommand()`), with polling paused.
 
+### UDP service mode
+
+The tool (and the current SIM) only supports UDP service mode. `ensureUdpServiceMode()` in useDongleConnection runs in `initDongle()` right after the unlock, ported from smg-ntn-modbus `ntn_modbus_master.py`: read input register 0xEB29 (`1`=NIDD, `2`=UDP); if not UDP, switch to UDP mode, wait 30 s, unlock again and re-read. Init aborts if the switch fails; an unreadable register only logs a warning. The three writes are kept out of the serial log (`hideFramesInLogRef` suppresses TX/RX lines; error labels are generic `step 1/2/3`) because this silently fixes units shipped with the wrong setting and users should not see these commands.
+
 ### Hardware model variants
 
 `DongleModel` (`'A1' | 'A2' | 'A1+' | 'A2+'`) and `LoraModuleType` (`'single-ch' | '8-ch'`) are selected in [components/DongleModelPanel.tsx](components/DongleModelPanel.tsx) and persisted to `localStorage`. Both are passed as parameters to `useDongleConnection(dongleModel, loraModule)`.
