@@ -48,7 +48,7 @@ const App: React.FC = () => {
   const [dongleModel, setDongleModel] = useState<DongleModel>(loadSavedModel);
   const [loraModule, setLoraModule] = useState<LoraModuleType>(loadSavedLoraModule);
   const dongleConn = useDongleConnection(dongleModel, loraModule);
-  const { connectionState, connect, disconnect, logs, clearLogs, data, applyNTNConfig, applyActiveMode, applyCsqGpsInterval, sendNtnModuleCommand, sendUplinkData, isReadLoopActive, isDeviceReady, startReadLoop, stopReadLoop } = dongleConn;
+  const { connectionState, connect, disconnect, logs, clearLogs, data, applyNTNConfig, applyActiveMode, applyCsqGpsInterval, sendNtnModuleCommand, sendUplinkData, isReadLoopActive, isDeviceReady, startReadLoop, stopReadLoop, clearLoraData } = dongleConn;
   const [driverMode, setDriverMode] = useState<DriverMode>(DriverMode.AUTO);
   const [activeTab, setActiveTab] = useState<Tab>('ntn');
   const loraDisconnectRef = useRef<(() => Promise<void>) | null>(null);
@@ -376,32 +376,68 @@ const App: React.FC = () => {
                  </div>
               </DashboardCard>
 
-              {/* LoRa Data (A2 / A2+) */}
-              {hasLoraModel(dongleModel) && (
-                <div className="md:col-span-2">
-                  <DashboardCard title="LoRa DATA" accent="blue" noUppercase>
-                    <div className="flex items-start gap-2">
-                      <div className="p-1.5 bg-purple-600/20 rounded border border-purple-500/30 shrink-0 mt-0.5">
-                        <RssIcon className="w-4 h-4 text-purple-400" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs text-slate-500 mb-1">
-                          {loraModule === '8-ch' ? 'AT+BISULGET payload' : 'AT+BISGET=? payload'}
-                        </div>
-                        <div className={`font-mono text-sm break-all ${data.loraData === '--' ? 'text-slate-500' : 'text-green-400'}`}>
-                          {data.loraData}
-                        </div>
-                      </div>
-                    </div>
-                  </DashboardCard>
-                </div>
-              )}
-
               {/* Serial Log */}
               <div className="md:col-span-2 h-80">
                 <LogViewer logs={logs} onClear={clearLogs} />
               </div>
             </div>
+
+            {/* LoRa Data (A2 / A2+): full-width row, same width as Data Upload */}
+            {hasLoraModel(dongleModel) && (
+              <div className="lg:col-span-2 xl:col-span-4">
+                <DashboardCard title="LoRa DATA" accent="blue" noUppercase>
+                  <div className="flex items-start gap-2">
+                    <div className="p-1.5 bg-purple-600/20 rounded border border-purple-500/30 shrink-0 mt-0.5">
+                      <RssIcon className="w-4 h-4 text-purple-400" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <div className="text-xs text-slate-500">
+                          {loraModule === '8-ch' ? 'AT+BISULGET' : 'AT+BISGET=?'} · {data.loraDevices.length} device{data.loraDevices.length === 1 ? '' : 's'} · latest data per device ID
+                        </div>
+                        {data.loraDevices.length > 0 && (
+                          <button onClick={clearLoraData} className="text-xs text-slate-400 hover:text-slate-200 underline-offset-2 hover:underline">
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                      {data.loraDevices.length === 0 ? (
+                        <div className="font-mono text-sm text-slate-500">--</div>
+                      ) : (
+                        <div className="overflow-x-auto max-h-72 overflow-y-auto rounded-lg border border-slate-700/70">
+                          <table className="w-full text-sm">
+                            <thead className="sticky top-0 bg-slate-800 text-xs text-slate-400 uppercase tracking-wide">
+                              <tr>
+                                <th className="px-3 py-1.5 text-left font-medium">Device ID</th>
+                                <th className="px-3 py-1.5 text-left font-medium">Data</th>
+                                <th className="px-3 py-1.5 text-left font-medium">RSSI</th>
+                                <th className="px-3 py-1.5 text-left font-medium">SNR</th>
+                                <th className="px-3 py-1.5 text-left font-medium">Updated</th>
+                                <th className="px-3 py-1.5 text-right font-medium">Count</th>
+                                <th className="px-3 py-1.5 text-left font-medium">Original Data</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-700/60">
+                              {data.loraDevices.map(d => (
+                                <tr key={d.deviceId || '(no id)'} className={d.updatedAt === data.lastUpdated ? 'bg-green-900/10' : ''}>
+                                  <td className="px-3 py-1.5 font-mono text-slate-200 whitespace-nowrap">{d.deviceId || '—'}</td>
+                                  <td className="px-3 py-1.5 font-mono text-green-400 break-all">{d.payload || '—'}</td>
+                                  <td className="px-3 py-1.5 font-mono text-slate-300 whitespace-nowrap">{d.rssi || '—'}</td>
+                                  <td className="px-3 py-1.5 font-mono text-slate-300 whitespace-nowrap">{d.snr || '—'}</td>
+                                  <td className="px-3 py-1.5 text-slate-400 whitespace-nowrap">{new Date(d.updatedAt).toLocaleTimeString()}</td>
+                                  <td className="px-3 py-1.5 text-right text-slate-400">{d.count}</td>
+                                  <td className="px-3 py-1.5 font-mono text-xs text-slate-400 break-all">{d.raw}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </DashboardCard>
+              </div>
+            )}
 
             {/* Data Upload: full-width row */}
             <div className="lg:col-span-2 xl:col-span-4">

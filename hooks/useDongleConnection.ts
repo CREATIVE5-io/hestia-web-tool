@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { ConnectionState, LogEntry, DongleData, MODBUS_CONSTANTS, SerialPort, DriverMode, NTNConfig, PCIE2CommandResult, getSignalPollMs, getCsqGpsIntervalLabel } from '../types';
+import { ConnectionState, LogEntry, DongleData, MODBUS_CONSTANTS, SerialPort, DriverMode, NTNConfig, PCIE2CommandResult, getSignalPollMs, getCsqGpsIntervalLabel, mergeLoRaData } from '../types';
 import { hasLoraModel } from '../components/DongleModelPanel';
 import type { DongleModel, LoraModuleType } from '../components/DongleModelPanel';
 import { buildReadInputRegisters, buildReadHoldingRegisters, buildWriteMultipleRegisters, buildWriteSingleRegister, hexString, parseModbusString, stringToModbusRegisters, atCommandToModbusRegisters, parseReadInputRegistersResponse, parseHoldingRegistersResponse } from '../utils/modbus';
@@ -41,6 +41,7 @@ export const useDongleConnection = (dongleModel: DongleModel = 'A1', loraModule:
     rsrp: '--',
     sinr: '--',
     loraData: '--',
+    loraDevices: [],
     lastUpdated: 0,
     configApplied: false
   });
@@ -153,7 +154,7 @@ export const useDongleConnection = (dongleModel: DongleModel = 'A1', loraModule:
 
   useEffect(() => {
     loraModuleRef.current = loraModule;
-    setData(prev => ({ ...prev, loraData: '--' }));
+    setData(prev => ({ ...prev, loraData: '--', loraDevices: [] }));
   }, [loraModule]);
 
   const writeBytes = async (bytes: Uint8Array) => {
@@ -1201,7 +1202,13 @@ export const useDongleConnection = (dongleModel: DongleModel = 'A1', loraModule:
     const result = await sendPCIE2Command(command, 3);
     // Only update when there is actual payload; null means empty — keep last known value
     if (result.success && result.data !== null) {
-      setData(prev => ({ ...prev, loraData: result.data as string, lastUpdated: Date.now() }));
+      const now = Date.now();
+      setData(prev => ({
+        ...prev,
+        loraData: result.data as string,
+        loraDevices: mergeLoRaData(prev.loraDevices, result.data as string, now),
+        lastUpdated: now,
+      }));
     }
   };
 
@@ -1437,6 +1444,7 @@ export const useDongleConnection = (dongleModel: DongleModel = 'A1', loraModule:
     stopReadLoop,
     writeBytes,
     sendPCIE2Command,
-    testLoRaCommands
+    testLoRaCommands,
+    clearLoraData: () => setData(prev => ({ ...prev, loraData: '--', loraDevices: [] })),
   };
 };

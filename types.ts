@@ -37,12 +37,50 @@ export interface DongleData {
   rsrp: string;
   sinr: string;
   loraData: string;
+  /** One entry per LoRa device ID, in the order first received; updated in place on new data. */
+  loraDevices: LoRaDataEntry[];
   lastUpdated: number;
   configApplied?: boolean;
   currentConfig?: NTNConfig;
   activeMode?: 0 | 1 | 2 | 3;
   csqGpsInterval?: number;
 }
+
+/** Latest uplink from one LoRa device, as read with AT+BISGET=? (single channel) or AT+BISULGET (8 channels). */
+export interface LoRaDataEntry {
+  deviceId: string;
+  payload: string;
+  rssi: string;
+  snr: string;
+  /** Full reply text, for replies that do not have the usual fields. */
+  raw: string;
+  updatedAt: number;
+  count: number;
+}
+
+/**
+ * Parse a LoRa data reply. Both modules reply "<device ID>,<data>,<RSSI>,<SNR>"
+ * (as in Hestia-IoT-Web hestia_info.py); anything else is kept whole under an empty device ID.
+ */
+export const parseLoRaData = (raw: string): Omit<LoRaDataEntry, 'updatedAt' | 'count'> => {
+  const text = raw.trim();
+  const parts = text.split(',').map(p => p.trim());
+  if (parts.length >= 2 && parts[0]) {
+    return { deviceId: parts[0], payload: parts[1] ?? '', rssi: parts[2] ?? '', snr: parts[3] ?? '', raw: text };
+  }
+  return { deviceId: '', payload: text, rssi: '', snr: '', raw: text };
+};
+
+/** Add the reply as a new device entry, or update the entry with the same device ID. */
+export const mergeLoRaData = (entries: LoRaDataEntry[], raw: string, now: number): LoRaDataEntry[] => {
+  const parsed = parseLoRaData(raw);
+  const key = parsed.deviceId.toLowerCase();
+  const i = entries.findIndex(e => e.deviceId.toLowerCase() === key);
+  if (i < 0) return [...entries, { ...parsed, updatedAt: now, count: 1 }];
+  const next = [...entries];
+  next[i] = { ...parsed, updatedAt: now, count: entries[i].count + 1 };
+  return next;
+};
 
 export interface NTNConfig {
   apn: string;
