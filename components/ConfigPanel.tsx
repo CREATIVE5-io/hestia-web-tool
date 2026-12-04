@@ -7,6 +7,7 @@ interface ConfigPanelProps {
   isConnected: boolean;
   configApplied?: boolean;
   deviceConfig?: NTNConfig;
+  className?: string;
 }
 
 const CONFIG_STORAGE_KEY = 'ntn-dongle-config';
@@ -23,6 +24,7 @@ export const ConfigPanel: React.FC<ConfigPanelProps> = ({
   onApplyConfig,
   isConnected,
   deviceConfig,
+  className = '',
 }) => {
   const [config, setConfig] = useState<NTNConfig>({
     apn: '',
@@ -112,7 +114,7 @@ export const ConfigPanel: React.FC<ConfigPanelProps> = ({
   const isFormValid = useDefault || (config.apn && config.remoteIp && config.remotePort);
 
   return (
-    <div className="bg-slate-800/50 p-4 rounded-2xl border border-slate-700 backdrop-blur-sm">
+    <div className={`bg-slate-800/50 p-4 rounded-2xl border border-slate-700 backdrop-blur-sm ${className}`}>
       <div className="flex items-center gap-2 mb-4">
         <div className="p-1.5 bg-orange-600/20 rounded border border-orange-500/30">
           <CogIcon className="w-4 h-4 text-orange-400" />

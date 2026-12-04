@@ -28,9 +28,10 @@ interface DongleModelPanelProps {
   loraModule: LoraModuleType;
   onLoraModuleChange: (module: LoraModuleType) => void;
   disabled?: boolean;
+  className?: string;
 }
 
-export const DongleModelPanel: React.FC<DongleModelPanelProps> = ({ model, onChange, loraModule, onLoraModuleChange, disabled = false }) => {
+export const DongleModelPanel: React.FC<DongleModelPanelProps> = ({ model, onChange, loraModule, onLoraModuleChange, disabled = false, className = '' }) => {
   const handleModelChange = (m: DongleModel) => {
     if (disabled) return;
     localStorage.setItem(MODEL_STORAGE_KEY, m);
@@ -47,7 +48,7 @@ export const DongleModelPanel: React.FC<DongleModelPanelProps> = ({ model, onCha
   const loraDisabled = disabled || loraDisabledByModel;
 
   return (
-    <div className="bg-slate-800/50 p-4 rounded-2xl border border-slate-700 backdrop-blur-sm">
+    <div className={`bg-slate-800/50 p-4 rounded-2xl border border-slate-700 backdrop-blur-sm ${className}`}>
       <div className="flex items-center gap-2 mb-4">
         <div className="p-1.5 bg-blue-600/20 rounded border border-blue-500/30">
           <CpuChipIcon className="w-4 h-4 text-blue-400" />

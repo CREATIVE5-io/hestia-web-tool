@@ -279,13 +279,15 @@ const App: React.FC = () => {
         {activeTab === 'ntn' && (
           <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-4 gap-6">
             
-            {/* Columns 1+2: inner 2-col grid so row-mates share the same height automatically */}
-            <div className="lg:col-span-2 xl:col-span-2 grid grid-cols-1 lg:grid-cols-2 gap-6 lg:grid-rows-[auto_1fr]">
+            {/* Columns 1+2: inner 2-col grid so row-mates share the same height automatically.
+                On xl both column groups use `xl:contents`, so all seven cards sit in one 4-column grid
+                with shared rows: RSRP/SINR match Device Information, Serial Log matches NTN Dongle Status. */}
+            <div className="lg:col-span-2 xl:col-span-2 grid grid-cols-1 lg:grid-cols-2 gap-6 lg:grid-rows-[auto_1fr] xl:contents">
 
               {/* Row 1: Dongle Model | Device Information */}
-              <DongleModelPanel model={dongleModel} onChange={setDongleModel} loraModule={loraModule} onLoraModuleChange={setLoraModule} disabled={isConnected} />
+              <DongleModelPanel model={dongleModel} onChange={setDongleModel} loraModule={loraModule} onLoraModuleChange={setLoraModule} disabled={isConnected} className="xl:col-start-1 xl:row-start-1" />
 
-              <DashboardCard title="Device Information" accent="blue">
+              <DashboardCard title="Device Information" accent="blue" className="xl:col-start-2 xl:row-start-1">
                 <div className="space-y-3">
                   <div className="flex items-center gap-2">
                     <div className="p-1.5 bg-amber-600/20 rounded border border-amber-500/30">
@@ -331,9 +333,10 @@ const App: React.FC = () => {
                 onApplyConfig={applyNTNConfig}
                 isConnected={isConnected}
                 deviceConfig={data.currentConfig}
+                className="xl:col-start-1 xl:row-start-2"
               />
 
-              <DashboardCard title="NTN Dongle Status" accent="blue">
+              <DashboardCard title="NTN Dongle Status" accent="blue" className="xl:col-start-2 xl:row-start-2">
                 <div className="flex flex-col space-y-1">
                   <StatusBadge label="Module AT Ready" active={data.status.moduleAtReady} />
                   <StatusBadge label="SIM Ready" active={data.status.simReady} />
@@ -349,9 +352,9 @@ const App: React.FC = () => {
             </div>
 
             {/* Column 3-4: Signal Metrics */}
-            <div className="xl:col-span-2 lg:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-6 h-fit">
-              <DashboardCard title="Signal Strength (RSRP)" className="h-full" accent={data.rsrp !== '--' && parseInt(data.rsrp) > -100 ? 'green' : 'blue'}>
-                 <div className="flex flex-col items-center justify-center py-4">
+            <div className="xl:col-span-2 lg:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-6 h-fit xl:contents">
+              <DashboardCard title="Signal Strength (RSRP)" className="h-full xl:col-start-3 xl:row-start-1 xl:flex xl:flex-col" accent={data.rsrp !== '--' && parseInt(data.rsrp) > -100 ? 'green' : 'blue'}>
+                 <div className="flex flex-col items-center justify-center py-4 xl:flex-1">
                    <SignalIcon className={`w-10 h-10 mb-2 ${
                      data.rsrp !== '--' && parseInt(data.rsrp) > -100 ? 'text-green-500' : 'text-slate-600'
                    }`} />
@@ -363,8 +366,8 @@ const App: React.FC = () => {
                  </div>
               </DashboardCard>
 
-              <DashboardCard title="Signal Quality (SINR)" className="h-full" accent={data.sinr !== '--' && parseInt(data.sinr) > 5 ? 'green' : 'blue'}>
-                 <div className="flex flex-col items-center justify-center py-4">
+              <DashboardCard title="Signal Quality (SINR)" className="h-full xl:col-start-4 xl:row-start-1 xl:flex xl:flex-col" accent={data.sinr !== '--' && parseInt(data.sinr) > 5 ? 'green' : 'blue'}>
+                 <div className="flex flex-col items-center justify-center py-4 xl:flex-1">
                    <ChartBarIcon className={`w-10 h-10 mb-2 ${
                      data.sinr !== '--' && parseInt(data.sinr) > 5 ? 'text-green-500' : 'text-slate-600'
                    }`} />
@@ -376,9 +379,12 @@ const App: React.FC = () => {
                  </div>
               </DashboardCard>
 
-              {/* Serial Log */}
-              <div className="md:col-span-2 h-80">
-                <LogViewer logs={logs} onClear={clearLogs} />
+              {/* Serial Log. On xl it takes the row height from NTN Dongle Status: the absolute
+                  inner box keeps the log's own content from making the row taller. */}
+              <div className="md:col-span-2 h-80 xl:h-auto xl:col-start-3 xl:col-span-2 xl:row-start-2 xl:relative xl:min-h-[12rem]">
+                <div className="h-full xl:absolute xl:inset-0">
+                  <LogViewer logs={logs} onClear={clearLogs} />
+                </div>
               </div>
             </div>
 
@@ -426,7 +432,7 @@ const App: React.FC = () => {
                                   <td className="px-3 py-1.5 font-mono text-slate-300 whitespace-nowrap">{d.snr || '—'}</td>
                                   <td className="px-3 py-1.5 text-slate-400 whitespace-nowrap">{new Date(d.updatedAt).toLocaleTimeString()}</td>
                                   <td className="px-3 py-1.5 text-right text-slate-400">{d.count}</td>
-                                  <td className="px-3 py-1.5 font-mono text-xs text-slate-400 break-all">{d.raw}</td>
+                                  <td className="px-3 py-1.5 font-mono text-xs text-yellow-300 break-all">{d.raw}</td>
                                 </tr>
                               ))}
                             </tbody>
