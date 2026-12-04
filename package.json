@@ -14,8 +14,10 @@
     "clsx": "^2.0.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
+    "read-excel-file": "9.3.20",
     "tailwind-merge": "^2.0.0",
-    "web-serial-polyfill": "^1.0.15"
+    "web-serial-polyfill": "^1.0.15",
+    "write-excel-file": "4.1.1"
   },
   "devDependencies": {
     "@types/react": "^18.2.15",

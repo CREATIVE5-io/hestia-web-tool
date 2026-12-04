@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef } from 'react';
-import { LoRaConfig, LoRaDevice, EightChDevice, LoRaSetupProgress, MODBUS_CONSTANTS, ConnectionState, SerialPort, PCIE2CommandResult, LogEntry } from '../types';
+import { LoRaConfig, LoRaDevice, EightChDevice, ImportRowStatus, LoRaSetupProgress, MODBUS_CONSTANTS, getLoRaMaxDevices, parseLoRaFwVersion, ConnectionState, SerialPort, PCIE2CommandResult, LogEntry } from '../types';
 import { buildWriteMultipleRegisters, buildReadInputRegisters, atCommandToModbusRegisters, parseReadInputRegistersResponse } from '../utils/modbus';
 // @ts-ignore
 import { serial as polyfillSerial } from 'web-serial-polyfill';
@@ -38,6 +38,10 @@ export const useLoRaConnection = () => {
   const [serialPorts, setSerialPorts] = useState<Array<{ port: string; description: string }>>([]);
   const [loraStatus, setLoraStatus] = useState<{ frequency: string; sf: string; channelPlan: string }>({ frequency: '--', sf: '--', channelPlan: '--' });
   const [loraModule, setLoraModuleState] = useState<'Single Channel' | '8 Channels'>('Single Channel');
+  // LoRa module FW version (AT+VER=?); decides how many device slots exist (see getLoRaMaxDevices)
+  const [loraFwVersion, setLoraFwVersion] = useState<string | null>(null);
+  const loraFwVersionRef = useRef<string | null>(null);
+  const maxDevices = getLoRaMaxDevices(loraFwVersion);
   const loraModuleRef = useRef<'Single Channel' | '8 Channels'>('Single Channel');
   const chPlanCacheRef = useRef<string>('--');
   const [logs, setLogs] = useState<LogEntry[]>(loadPersistedLogs);
@@ -276,6 +280,8 @@ export const useLoRaConnection = () => {
       }
       portRef.current = null;
     }
+    loraFwVersionRef.current = null;
+    setLoraFwVersion(null);
     setConnectionState(ConnectionState.DISCONNECTED);
     addLog('SYS', 'Disconnected');
   };
@@ -367,6 +373,23 @@ export const useLoRaConnection = () => {
   };
 
 
+  // Read the LoRa module FW version (AT+VER=?, like Hestia-sample-Python get_lora_fw_ver()).
+  // Returns null if the module gives no version; the device slot count then falls back to 16.
+  const queryLoRaFwVersion = async (): Promise<string | null> => {
+    const result = await sendPCIE2Command('AT+VER=?');
+    const line = result.success && result.data
+      ? result.data.split(/\r?\n/).map(l => l.trim()).find(l => l && l !== 'OK') ?? null
+      : null;
+    const version = parseLoRaFwVersion(line) ? line : null;
+    loraFwVersionRef.current = version;
+    setLoraFwVersion(version);
+    const slots = getLoRaMaxDevices(version);
+    addLog('SYS', version
+      ? `LoRa FW version ${version}: ${slots} device slots (index 0-${slots - 1})`
+      : `LoRa FW version unknown: assuming ${slots} device slots (index 0-${slots - 1})`, !version);
+    return version;
+  };
+
   const validateDevice = (device: LoRaDevice): { valid: boolean; error?: string } => {
     if (!device.id || device.id.length !== 8) {
       return { valid: false, error: 'Device ID must be exactly 8 characters' };
@@ -378,8 +401,9 @@ export const useLoRaConnection = () => {
       return { valid: false, error: 'Application Session Key must be exactly 32 hex characters' };
     }
     const idx = parseInt(device.idx);
-    if (isNaN(idx) || idx < 0 || idx > 15) {
-      return { valid: false, error: 'Device index must be between 0 and 15' };
+    const slots = getLoRaMaxDevices(loraFwVersionRef.current);
+    if (isNaN(idx) || idx < 0 || idx >= slots) {
+      return { valid: false, error: `Device index must be between 0 and ${slots - 1}` };
     }
     if (device.otaaMode) {
       if (!device.devEUI || device.devEUI.length !== 16) {
@@ -425,6 +449,10 @@ export const useLoRaConnection = () => {
         chPlanCacheRef.current = channelPlan;
         setLoraStatus({ frequency: '--', sf: '--', channelPlan });
       } else {
+        if (!keepReadingRef.current) return;
+        await queryLoRaFwVersion();
+        await sleep(500);
+
         if (!keepReadingRef.current) return;
         const freqResult = await sendPCIE2Command('AT+BISRXF=?');
         const frequency = freqResult.data || '--';
@@ -511,8 +539,9 @@ export const useLoRaConnection = () => {
       }
 
       // Check device count limit
-      if (Object.keys(devices).length >= 16) {
-        setError('Maximum of 16 devices allowed');
+      const slots = getLoRaMaxDevices(loraFwVersionRef.current);
+      if (Object.keys(devices).length >= slots) {
+        setError(`Maximum of ${slots} devices allowed`);
         return false;
       }
 
@@ -797,9 +826,13 @@ export const useLoRaConnection = () => {
     const foundDevices: Record<string, LoRaDevice> = {};
 
     try {
-      // Pass 1: scan all 16 BISDEV slots — OTAA queries are deferred so they don't
+      // The slot count depends on the LoRa FW version; read it first if this session has not yet
+      const fwVersion = loraFwVersionRef.current ?? await queryLoRaFwVersion();
+      const slots = getLoRaMaxDevices(fwVersion);
+
+      // Pass 1: scan every BISDEV slot — OTAA queries are deferred so they don't
       // block the hardware and cause subsequent BISDEV writes to time out.
-      for (let i = 0; i < 16; i++) {
+      for (let i = 0; i < slots; i++) {
         const result = await sendPCIE2Command(`AT+BISDEV=${i}?`);
         await sleep(300);
 
@@ -821,7 +854,7 @@ export const useLoRaConnection = () => {
         }
       }
 
-      // Pass 2: query OTAA params for every found device (0–15)
+      // Pass 2: query OTAA params for every found device
       for (const idxStr of Object.keys(foundDevices)) {
         const i = parseInt(idxStr);
         const otaaResult = await sendPCIE2Command(`AT+BISOTAA=${i}?`);
@@ -933,6 +966,149 @@ export const useLoRaConnection = () => {
     }
   }, [devices]);
 
+  // ---------------------------------------------------------------- Excel import
+  // Rows are written one by one. Each row's slot (single channel: index, 8 channels: DevEUI)
+  // is read first; an occupied slot with different keys is only replaced when `overwrite` is set.
+  const importCancelRef = useRef(false);
+
+  const cancelImport = useCallback(() => {
+    importCancelRef.current = true;
+  }, []);
+
+  const commandOk = (r: PCIE2CommandResult) => r.success && !/ERROR/i.test(r.data ?? '');
+
+  const importSingleChDevices = useCallback(async (
+    rows: LoRaDevice[],
+    overwrite: boolean,
+    onStatus: (i: number, status: ImportRowStatus) => void,
+  ): Promise<void> => {
+    if (!keepReadingRef.current) {
+      setError('Not connected to device');
+      return;
+    }
+    importCancelRef.current = false;
+    setIsLoading(true);
+    setError(null);
+    const fw = loraFwVersionRef.current ?? await queryLoRaFwVersion();
+    const otaaSupported = (() => {
+      const v = parseLoRaFwVersion(fw);
+      return v !== null && (v[0] > 1 || (v[0] === 1 && v[1] >= 3));
+    })();
+    const written: Record<string, LoRaDevice> = {};
+    let changed = false;
+
+    try {
+      for (let i = 0; i < rows.length; i++) {
+        if (importCancelRef.current) { onStatus(i, { state: 'skipped', message: 'Stopped' }); continue; }
+        const d = rows[i];
+        onStatus(i, { state: 'working', message: 'Reading slot...' });
+
+        const q = await sendPCIE2Command(`AT+BISDEV=${d.idx}?`);
+        await sleep(300);
+        const m = q.success && q.data ? q.data.match(/\[(\d+)\]\s*([^:]+):([^:]+):([^\s]+)/) : null;
+        const cur = m ? { id: m[2].replace(/^0x/i, ''), nsKey: m[3], appKey: m[4] } : null;
+        const occupied = !!cur && cur.id.toLowerCase() !== 'ffffffff' && cur.nsKey.toLowerCase() !== 'f'.repeat(32);
+        const same = occupied && cur!.id.toLowerCase() === d.id.toLowerCase()
+          && cur!.nsKey.toLowerCase() === d.nsKey.toLowerCase() && cur!.appKey.toLowerCase() === d.appKey.toLowerCase();
+
+        if (occupied && !same && !overwrite) {
+          onStatus(i, { state: 'skipped', message: `Slot ${d.idx} already has device ${cur!.id}` });
+          continue;
+        }
+
+        if (!same) {
+          onStatus(i, { state: 'working', message: occupied ? `Replacing device ${cur!.id}...` : 'Writing keys...' });
+          const w = await sendPCIE2Command(`AT+BISDEV=${d.idx}:${d.id}:${d.nsKey}:${d.appKey}`);
+          await sleep(500);
+          if (!commandOk(w)) { onStatus(i, { state: 'failed', message: 'Module rejected AT+BISDEV' }); continue; }
+          changed = true;
+        }
+
+        if (d.otaaMode && d.devEUI && d.appEUI && d.otaaAppKey) {
+          onStatus(i, { state: 'working', message: 'Writing OTAA keys...' });
+          const o = await sendPCIE2Command(`AT+BISOTAA=${d.idx}:${d.devEUI}:${d.appEUI}:${d.otaaAppKey}`);
+          await sleep(500);
+          if (!commandOk(o)) { onStatus(i, { state: 'failed', message: 'Module rejected AT+BISOTAA' }); continue; }
+          changed = true;
+        } else if (occupied && otaaSupported) {
+          // The previous device in this slot may have left OTAA keys behind
+          const o = await sendPCIE2Command(`AT+BISOTAA=${d.idx}:ffffffffffffffff:ffffffffffffffff:ffffffffffffffffffffffffffffffff`);
+          await sleep(500);
+          if (!commandOk(o)) { onStatus(i, { state: 'failed', message: 'Could not clear old OTAA keys' }); continue; }
+          changed = true;
+        }
+
+        written[d.idx] = d;
+        onStatus(i, same && !d.otaaMode && !(occupied && otaaSupported)
+          ? { state: 'done', message: 'Already on module' }
+          : { state: 'done', message: occupied && !same ? `Replaced device ${cur!.id}` : 'Written' });
+      }
+
+      if (changed) {
+        const s = await sendPCIE2Command('AT+BISS');
+        await sleep(500);
+        if (!commandOk(s)) throw new Error('Devices were written but saving them (AT+BISS) failed');
+      }
+      setDevices(prev => ({ ...prev, ...written }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Import failed');
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  const importEightChDevices = useCallback(async (
+    rows: EightChDevice[],
+    overwrite: boolean,
+    onStatus: (i: number, status: ImportRowStatus) => void,
+  ): Promise<void> => {
+    if (!keepReadingRef.current) {
+      setError('Not connected to device');
+      return;
+    }
+    importCancelRef.current = false;
+    setIsLoading(true);
+    setError(null);
+    const written: Record<string, EightChDevice> = {};
+    const lc = (s?: string) => (s ?? '').toLowerCase();
+
+    try {
+      for (let i = 0; i < rows.length; i++) {
+        if (importCancelRef.current) { onStatus(i, { state: 'skipped', message: 'Stopped' }); continue; }
+        const d = rows[i];
+        onStatus(i, { state: 'working', message: 'Looking up DevEUI...' });
+        const cur = await queryEightChDevice(d.devEUI);
+        await sleep(300);
+        const exists = !!cur && lc(cur.devEUI) === lc(d.devEUI);
+        const same = exists && lc(cur!.devAddr) === lc(d.devAddr) && cur!.mode === d.mode
+          && lc(cur!.nwkSKey) === lc(d.nwkSKey) && lc(cur!.appSKey) === lc(d.appSKey)
+          && lc(cur!.appEUI) === lc(d.appEUI) && lc(cur!.appKey) === lc(d.appKey);
+
+        if (same) { written[d.devEUI] = d; onStatus(i, { state: 'done', message: 'Already on module' }); continue; }
+        if (exists && !overwrite) { onStatus(i, { state: 'skipped', message: 'DevEUI already on module with different keys' }); continue; }
+
+        if (exists) {
+          onStatus(i, { state: 'working', message: 'Deleting old entry...' });
+          const del = await sendPCIE2Command(`AT+BISDEV=${d.devEUI}:::`);
+          await sleep(500);
+          if (!commandOk(del)) { onStatus(i, { state: 'failed', message: 'Could not delete the existing entry' }); continue; }
+        }
+
+        onStatus(i, { state: 'working', message: 'Writing device...' });
+        const w = await sendPCIE2Command(`AT+BISDEV=${d.devEUI}:${d.devAddr}:${d.nwkSKey}:${d.appSKey}:${d.appEUI}:${d.appKey}:${d.mode}`);
+        await sleep(500);
+        if (!commandOk(w)) { onStatus(i, { state: 'failed', message: 'Module rejected AT+BISDEV' }); continue; }
+        written[d.devEUI] = d;
+        onStatus(i, { state: 'done', message: exists ? 'Replaced' : 'Written' });
+      }
+      setEightChDevices(prev => ({ ...prev, ...written }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Import failed');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [queryEightChDevice]);
+
   // Clear setup progress
   const clearSetupProgress = useCallback(() => {
     setSetupProgress(null);
@@ -952,6 +1128,8 @@ export const useLoRaConnection = () => {
     serialPorts,
     loraStatus,
     loraModule,
+    loraFwVersion,
+    maxDevices,
     setLoraModule,
     switchModuleStatus,
     logs,
@@ -975,5 +1153,8 @@ export const useLoRaConnection = () => {
     clearSetupProgress,
     sendPCIE2Command,
     listLoRaDevices,
+    importSingleChDevices,
+    importEightChDevices,
+    cancelImport,
   };
 };

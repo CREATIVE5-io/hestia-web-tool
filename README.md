@@ -43,7 +43,8 @@ Modem Readiness, Auto Message Queue and *Send to Dongle* are only enabled on LEO
 
 - Connects to a LoRa module via USB serial using PCIE2 AT commands.
 - Reads and writes frequency, spreading factor, and channel plan.
-- Manages up to 16 LoRa device slots (add, delete, list).
+- Manages up to 31 LoRa device slots (16 on LoRa firmware older than V1.3.2) (add, delete, list).
+- Imports devices from an Excel (.xlsx) or CSV file. *Download Template* gives a workbook with a *Single Channel* and an *8 Channels* sheet; rows are checked before anything is written, and occupied slots are only replaced when *Overwrite existing devices* is ticked.
 
 ### Tab switching
 

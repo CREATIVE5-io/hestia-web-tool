@@ -81,6 +81,32 @@ export interface DongleConnectionHandle {
   testLoRaCommands?: () => Promise<void>;
 }
 
+/**
+ * Single-channel LoRa device slots (AT+BISDEV index 0 .. count-1) depend on the LoRa
+ * module firmware (AT+VER=?), as in Hestia-sample-Python get_max_node_count():
+ * FW >= V1.3.2 has 31 slots (0-30), older or unknown FW has 16 (0-15).
+ */
+export const LORA_MAX_DEVICES_LEGACY = 16;
+export const LORA_MAX_DEVICES_EXTENDED = 31;
+const LORA_EXTENDED_SLOTS_MIN_FW: [number, number, number] = [1, 3, 2];
+
+/** Parse a LoRa FW version such as 'V1.3.2' into [1, 3, 2]; null if none is found. */
+export const parseLoRaFwVersion = (raw: string | null | undefined): [number, number, number] | null => {
+  const m = raw?.match(/(\d+)\.(\d+)\.(\d+)/);
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+};
+
+export const getLoRaMaxDevices = (fwVersion: string | null | undefined): number => {
+  const v = parseLoRaFwVersion(fwVersion);
+  if (!v) return LORA_MAX_DEVICES_LEGACY;
+  for (let i = 0; i < 3; i++) {
+    if (v[i] !== LORA_EXTENDED_SLOTS_MIN_FW[i]) {
+      return v[i] > LORA_EXTENDED_SLOTS_MIN_FW[i] ? LORA_MAX_DEVICES_EXTENDED : LORA_MAX_DEVICES_LEGACY;
+    }
+  }
+  return LORA_MAX_DEVICES_EXTENDED;
+};
+
 export const MODBUS_CONSTANTS = {
   SLAVE_ID: 1,
   BAUD_RATE: 115200,
@@ -227,6 +253,12 @@ export interface EightChDevice {
   appEUI: string;
   appKey: string;
   mode: 'ABP' | 'OTAA';
+}
+
+/** Progress of one row during an Excel device import. */
+export interface ImportRowStatus {
+  state: 'working' | 'done' | 'skipped' | 'failed';
+  message: string;
 }
 
 export interface LoRaSetupProgress {

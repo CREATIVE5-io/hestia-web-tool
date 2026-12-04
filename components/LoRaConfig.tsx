@@ -9,6 +9,7 @@ import {
 } from '@heroicons/react/24/outline';
 import { useLoRaConnection } from '../hooks/useLoRaConnection';
 import { LogViewer } from './LogViewer';
+import { LoRaExcelImport } from './LoRaExcelImport';
 import { LoRaDevice, EightChDevice } from '../types';
 
 interface LoRaConfigProps {
@@ -27,6 +28,7 @@ export const LoRaConfig: React.FC<LoRaConfigProps> = ({ onRegisterDisconnect }) 
     setupProgress,
     isSetupInProgress,
     loraStatus,
+    maxDevices,
     setLoraModule,
     switchModuleStatus,
     logs,
@@ -41,6 +43,10 @@ export const LoRaConfig: React.FC<LoRaConfigProps> = ({ onRegisterDisconnect }) 
     addEightChDevice,
     deleteEightChDevices,
     queryEightChDevice,
+    loraFwVersion,
+    importSingleChDevices,
+    importEightChDevices,
+    cancelImport,
   } = useLoRaConnection();
 
   const LORA_MODULE_KEY = 'lora-module-type';
@@ -50,6 +56,20 @@ export const LoRaConfig: React.FC<LoRaConfigProps> = ({ onRegisterDisconnect }) 
     const saved = localStorage.getItem(LORA_MODULE_KEY);
     return saved === '8 Channels' ? '8 Channels' : 'Single Channel';
   });
+
+  // How the user sets up LoRa devices: one at a time (form) or from an Excel file
+  const DEVICE_SETUP_METHOD_KEY = 'lora-device-setup-method';
+  const [deviceSetupMethod, setDeviceSetupMethodState] = useState<'manual' | 'excel'>(() => {
+    try {
+      return localStorage.getItem(DEVICE_SETUP_METHOD_KEY) === 'excel' ? 'excel' : 'manual';
+    } catch {
+      return 'manual';
+    }
+  });
+  const setDeviceSetupMethod = (m: 'manual' | 'excel') => {
+    setDeviceSetupMethodState(m);
+    try { localStorage.setItem(DEVICE_SETUP_METHOD_KEY, m); } catch { /* storage unavailable */ }
+  };
 
   const [formData, setFormData] = useState({
     frequency: '',
@@ -301,7 +321,7 @@ export const LoRaConfig: React.FC<LoRaConfigProps> = ({ onRegisterDisconnect }) 
   };
 
   const deviceCount = Object.keys(devices).length;
-  const canAddMoreDevices = deviceCount < 16;
+  const canAddMoreDevices = deviceCount < maxDevices;
   const isConnected = connectionState === 'CONNECTED';
 
   return (
@@ -544,7 +564,7 @@ export const LoRaConfig: React.FC<LoRaConfigProps> = ({ onRegisterDisconnect }) 
               <Cog8ToothIcon className="w-5 h-5 text-cyan-400" />
             </div>
             <h2 className="text-lg font-bold text-white">
-              Current LoRa Devices ({deviceCount}/16)
+              Current LoRa Devices ({deviceCount}/{maxDevices})
             </h2>
           </div>
           <div className="overflow-x-auto">
@@ -589,26 +609,60 @@ export const LoRaConfig: React.FC<LoRaConfigProps> = ({ onRegisterDisconnect }) 
       )}
 
 
-      {/* Add New Device — Single Channel */}
-      {loraModuleType === 'Single Channel' && canAddMoreDevices && (
-        <div className="bg-slate-800/50 p-6 rounded-2xl border border-slate-700 backdrop-blur-sm space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <div className="p-2 bg-green-600/20 rounded-lg border border-green-500/30">
-                <PlusIcon className="w-5 h-5 text-green-400" />
-              </div>
-              <h2 className="text-lg font-bold text-white">Add New LoRa Device</h2>
+      {/* Device setup method: manual form or Excel import */}
+      <div className="bg-slate-800/50 p-4 rounded-2xl border border-slate-700 backdrop-blur-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+          <div className="flex items-center gap-2">
+            <div className="p-1.5 bg-green-600/20 rounded border border-green-500/30">
+              <PlusIcon className="w-4 h-4 text-green-400" />
             </div>
-            <button onClick={handleListLoRaDevices} disabled={isLoading} className="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-800">
+            <div>
+              <span className="text-sm font-semibold text-white">Set Up LoRa Devices</span>
+              <p className="text-slate-400 text-xs">Choose how to add devices to the module</p>
+            </div>
+          </div>
+          {loraModuleType === 'Single Channel' && (
+            <button onClick={handleListLoRaDevices} disabled={isLoading} className="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg font-medium text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-800">
               List LoRa Devices
             </button>
+          )}
+        </div>
+        <div role="tablist" className="flex gap-2 p-1 bg-slate-900 rounded-lg border border-slate-700">
+          {([['manual', 'Add Manually'], ['excel', 'Import from Excel']] as const).map(([m, label]) => (
+            <button
+              key={m}
+              role="tab"
+              aria-selected={deviceSetupMethod === m}
+              onClick={() => setDeviceSetupMethod(m)}
+              disabled={isLoading && deviceSetupMethod !== m}
+              title={isLoading && deviceSetupMethod !== m ? 'Wait for the current operation to finish' : undefined}
+              className={`flex-1 py-2.5 rounded text-sm font-bold tracking-wide transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500 disabled:cursor-not-allowed ${
+                deviceSetupMethod === m
+                  ? 'bg-green-600 text-white shadow-md shadow-green-500/30'
+                  : 'text-slate-400 hover:text-slate-200 disabled:hover:text-slate-400'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Add New Device — Single Channel */}
+      {deviceSetupMethod === 'manual' && loraModuleType === 'Single Channel' && canAddMoreDevices && (
+        <div className="bg-slate-800/50 p-6 rounded-2xl border border-slate-700 backdrop-blur-sm space-y-4">
+          <div className="flex items-center gap-2">
+            <div className="p-2 bg-green-600/20 rounded-lg border border-green-500/30">
+              <PlusIcon className="w-5 h-5 text-green-400" />
+            </div>
+            <h2 className="text-lg font-bold text-white">Add New LoRa Device</h2>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-slate-300 mb-2">Device Index (0-15)</label>
+              <label className="block text-sm font-medium text-slate-300 mb-2">Device Index (0-{maxDevices - 1})</label>
               <select name="idx" value={newDevice.idx} onChange={handleNewDeviceChange} className="w-full bg-slate-900 border border-slate-600 rounded-lg px-3 py-2 text-slate-200 focus:outline-none focus:ring-2 focus:ring-green-500">
-                {Array.from({ length: 16 }, (_, i) => <option key={i} value={String(i)}>{i}</option>)}
+                {Array.from({ length: maxDevices }, (_, i) => <option key={i} value={String(i)}>{i}</option>)}
               </select>
             </div>
             <div>
@@ -648,7 +702,7 @@ export const LoRaConfig: React.FC<LoRaConfigProps> = ({ onRegisterDisconnect }) 
             <input type="text" name="otaaAppKey" value={newDevice.otaaAppKey} onChange={handleNewDeviceChange} maxLength={32} placeholder="00000000000000000000000000000000" disabled={!newDevice.otaaMode} className={`w-full border rounded-lg px-3 py-2 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-green-500 transition-colors ${newDevice.otaaMode ? 'bg-slate-900 border-slate-600 text-slate-200' : 'bg-slate-900/40 border-slate-700 text-slate-600 cursor-not-allowed'}`} />
           </div>
 
-          <button onClick={handleAddDevice} disabled={isLoading} className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-500 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-800">
+          <button onClick={handleAddDevice} disabled={isLoading || !isConnected} title={!isConnected ? 'Connect to the dongle first' : undefined} className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-500 disabled:hover:bg-green-600 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-800">
             <PlusIcon className="w-4 h-4" />
             Add Device
           </button>
@@ -661,14 +715,14 @@ export const LoRaConfig: React.FC<LoRaConfigProps> = ({ onRegisterDisconnect }) 
         </div>
       )}
 
-      {loraModuleType === 'Single Channel' && deviceCount >= 16 && (
+      {deviceSetupMethod === 'manual' && loraModuleType === 'Single Channel' && deviceCount >= maxDevices && (
         <div className="bg-slate-700/30 border border-slate-600 rounded-lg p-4 text-sm text-slate-300">
-          Maximum of 16 devices reached.
+          Maximum of {maxDevices} devices reached.
         </div>
       )}
 
       {/* Add New Device — 8 Channels */}
-      {loraModuleType === '8 Channels' && (
+      {deviceSetupMethod === 'manual' && loraModuleType === '8 Channels' && (
         <div className="bg-slate-800/50 p-6 rounded-2xl border border-slate-700 backdrop-blur-sm space-y-4">
           <div className="flex items-center gap-2">
             <div className="p-2 bg-green-600/20 rounded-lg border border-green-500/30">
@@ -716,7 +770,7 @@ export const LoRaConfig: React.FC<LoRaConfigProps> = ({ onRegisterDisconnect }) 
             </div>
           </div>
 
-          <button onClick={handleAdd8ChDevice} disabled={isLoading} className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-500 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-800">
+          <button onClick={handleAdd8ChDevice} disabled={isLoading || !isConnected} title={!isConnected ? 'Connect to the dongle first' : undefined} className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-500 disabled:hover:bg-green-600 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-800">
             <PlusIcon className="w-4 h-4" />
             Add Device
           </button>
@@ -728,6 +782,20 @@ export const LoRaConfig: React.FC<LoRaConfigProps> = ({ onRegisterDisconnect }) 
           )}
         </div>
       )}
+
+      {/* Import devices from Excel (both module types). Kept mounted while hidden so a loaded file survives a tab switch. */}
+      <div className={deviceSetupMethod === 'excel' ? '' : 'hidden'}>
+        <LoRaExcelImport
+          moduleType={loraModuleType}
+          isConnected={isConnected}
+          isBusy={isLoading || isSetupInProgress}
+          maxDevices={maxDevices}
+          loraFwVersion={loraFwVersion}
+          importSingleChDevices={importSingleChDevices}
+          importEightChDevices={importEightChDevices}
+          cancelImport={cancelImport}
+        />
+      </div>
 
       {/* Serial Log */}
       <div className="h-64">
