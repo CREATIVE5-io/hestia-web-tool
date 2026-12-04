@@ -20,7 +20,7 @@ export const PwaUpdatePrompt: React.FC = () => {
   };
 
   return (
-    <div className="fixed bottom-4 right-4 z-50 flex items-center gap-3 bg-slate-800 border border-slate-700 rounded-xl shadow-lg px-4 py-3 text-sm">
+    <div className="fixed bottom-24 right-4 z-50 flex items-center gap-3 bg-slate-800 border border-slate-700 rounded-xl shadow-lg px-4 py-3 text-sm">
       {needRefresh ? (
         <>
           <ArrowPathIcon className="w-5 h-5 text-blue-400 shrink-0" />

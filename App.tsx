@@ -28,10 +28,19 @@ import {
   ChartBarIcon,
   RssIcon,
   ExclamationTriangleIcon,
+  EnvelopeIcon,
 } from '@heroicons/react/24/outline';
 import { getSerialUnsupportedReason } from './utils/serialSupport';
 
 type Tab = 'ntn' | 'ntn-at' | 'lora' | 'firmware' | 'firmware-9151';
+
+const TAB_NAMES: Record<Tab, string> = {
+  'ntn': 'NTN Dongle',
+  'ntn-at': 'NTN Dongle - AT',
+  'lora': 'LoRa Configuration',
+  'firmware': 'Firmware Update',
+  'firmware-9151': 'Firmware Update - 9151',
+};
 
 const serialUnsupportedReason = getSerialUnsupportedReason();
 
@@ -90,7 +99,7 @@ const App: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-900 text-slate-200 p-4 md:p-8 font-sans">
+    <div className="min-h-screen bg-slate-900 text-slate-200 p-4 pb-28 md:p-8 md:pb-28 font-sans">
       <div className="max-w-7xl mx-auto space-y-6">
 
         {serialUnsupportedReason && (
@@ -437,7 +446,7 @@ const App: React.FC = () => {
         )}
 
         {/* Footer */}
-        <div className="text-center text-slate-600 text-sm py-4">
+        <footer className="fixed bottom-0 inset-x-0 z-40 text-center text-slate-500 text-sm py-3 px-4 bg-slate-900/95 border-t border-slate-800 backdrop-blur-sm">
            {isConnected && isReadLoopActive && activeTab === 'ntn' ? (
              <span className="flex items-center justify-center gap-2">
                <span className="relative flex h-2 w-2">
@@ -459,7 +468,14 @@ const App: React.FC = () => {
            ) : (
              <span>Firmware Update - 9151 — Flash nRF9151 modem firmware via UART passthrough</span>
            )}
-        </div>
+           <p className="mt-2 flex items-center justify-center gap-1.5 text-xs">
+             <EnvelopeIcon className="w-4 h-4 text-slate-500" aria-hidden="true" />
+             <span>Need help? Contact us at</span>
+             <a href={`mailto:support@creative5.io?subject=${encodeURIComponent(`[Hestia Web Tool | ${TAB_NAMES[activeTab]}]`)}`} className="font-medium text-blue-400 hover:text-blue-300 hover:underline">
+               support@creative5.io
+             </a>
+           </p>
+        </footer>
 
       </div>
       <PwaUpdatePrompt />
