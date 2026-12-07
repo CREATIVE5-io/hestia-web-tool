@@ -3,7 +3,14 @@ import { useDongleConnectionAT } from '../hooks/useDongleConnectionAT';
 import { ConnectionState, DriverMode } from '../types';
 import { DashboardCard } from './DashboardCard';
 import { LogViewer } from './LogViewer';
-import { CommandLineIcon, QuestionMarkCircleIcon } from '@heroicons/react/24/outline';
+import { CommandLineIcon, QuestionMarkCircleIcon, DocumentArrowDownIcon, ArrowTopRightOnSquareIcon } from '@heroicons/react/24/outline';
+
+// AT command usage documents (Google Drive), one per dongle family.
+// Set `url` to null until a document is available: its row is shown as "Coming soon".
+const AT_COMMAND_DOCS: { models: string; url: string | null }[] = [
+  { models: 'Hestia-A1 / A2', url: 'https://drive.google.com/file/d/1h3L84Ndz6DpTlzI8cXvwdF2eAaP07E7T/view?usp=drive_lin' },
+  { models: 'Hestia-A1+ / A2+', url: null },
+];
 
 interface NtnDongleATProps {
   onRegisterDisconnect?: (fn: () => Promise<void>) => void;
@@ -142,6 +149,44 @@ export const NtnDongleAT: React.FC<NtnDongleATProps> = ({ onRegisterDisconnect }
           </button>
         </div>
       </header>
+
+      {/* AT command usage documents */}
+      <div className="bg-slate-800/50 p-4 rounded-2xl border border-slate-700">
+        <div className="flex items-center gap-3 mb-3">
+          <div className="p-2 bg-blue-600/20 rounded-lg border border-blue-500/30 shrink-0">
+            <DocumentArrowDownIcon className="w-5 h-5 text-blue-400" />
+          </div>
+          <div>
+            <div className="text-sm font-semibold text-white">AT Command Usage Documents</div>
+            <div className="text-xs text-slate-400">Opens in Google Drive, where you can download it.</div>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {AT_COMMAND_DOCS.map(doc => doc.url ? (
+            <a
+              key={doc.models}
+              href={doc.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="group flex items-center justify-between gap-3 px-4 py-3 bg-slate-900 rounded-lg border border-slate-700 hover:border-blue-500/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            >
+              <span className="text-sm font-medium text-slate-200">{doc.models}</span>
+              <span className="flex items-center gap-1 text-sm font-medium text-blue-400 group-hover:text-blue-300">
+                Download <ArrowTopRightOnSquareIcon className="w-4 h-4" />
+              </span>
+            </a>
+          ) : (
+            <div
+              key={doc.models}
+              aria-disabled="true"
+              className="flex items-center justify-between gap-3 px-4 py-3 bg-slate-900/40 rounded-lg border border-slate-700/60"
+            >
+              <span className="text-sm font-medium text-slate-500">{doc.models}</span>
+              <span className="text-sm text-slate-500">Coming soon</span>
+            </div>
+          ))}
+        </div>
+      </div>
 
       {/* Troubleshooting tip - only visible when disconnected */}
       {!isConnected && (
