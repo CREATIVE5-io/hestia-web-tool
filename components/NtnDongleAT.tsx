@@ -8,8 +8,8 @@ import { CommandLineIcon, QuestionMarkCircleIcon, DocumentArrowDownIcon, ArrowTo
 // AT command usage documents (Google Drive), one per dongle family.
 // Set `url` to null until a document is available: its row is shown as "Coming soon".
 const AT_COMMAND_DOCS: { models: string; url: string | null }[] = [
-  { models: 'Hestia-A1 / A2', url: 'https://drive.google.com/file/d/1h3L84Ndz6DpTlzI8cXvwdF2eAaP07E7T/view?usp=drive_lin' },
-  { models: 'Hestia-A1+ / A2+', url: 'https://drive.google.com/file/d/1w5wlH8_WCAo8CtPJKPwmXCmOcm62y_bR/view?usp=drive_link' },
+  { models: 'Hestia-A1 / A2', url: 'https://drive.google.com/file/d/1HeSgN0zuxbVM6OYpsy5FyK_q-gq_oc6b/view?usp=drive_lin' },
+  { models: 'Hestia-A1+ / A2+', url: 'https://drive.google.com/file/d/1pHc0qacGfTwKdwNuBRaW_BmvhildHzJ4/view?usp=drive_link' },
 ];
 
 interface NtnDongleATProps {
