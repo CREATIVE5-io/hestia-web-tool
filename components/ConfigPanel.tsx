@@ -12,6 +12,49 @@ interface ConfigPanelProps {
 
 const CONFIG_STORAGE_KEY = 'ntn-dongle-config';
 
+// Field sizes on the dongle: APN 15 registers (30 bytes), Remote IP 11 registers (22 bytes)
+const APN_MAX_LEN = 30;
+
+type ConfigErrors = Partial<Record<keyof NTNConfig, string>>;
+
+const validatePort = (value: string): string | undefined => {
+  if (!/^\d+$/.test(value)) return 'Digits only';
+  const n = Number(value);
+  if (n < 1 || n > 65535) return 'Must be 1-65535';
+  return undefined;
+};
+
+/** Checks each field; an empty required field is not reported here (Apply stays disabled). */
+export const validateNtnConfig = (config: NTNConfig): ConfigErrors => {
+  const errors: ConfigErrors = {};
+  const apn = config.apn.trim();
+  if (apn) {
+    if (apn.length > APN_MAX_LEN) {
+      errors.apn = `Max ${APN_MAX_LEN} characters`;
+    } else if (!/^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$/.test(apn)) {
+      errors.apn = 'Letters, digits, "-", "_" and "." only; no empty labels';
+    }
+  }
+  const ip = config.remoteIp.trim();
+  if (ip) {
+    const parts = ip.split('.');
+    const valid = parts.length === 4 && parts.every(p => /^(0|[1-9]\d{0,2})$/.test(p) && Number(p) <= 255);
+    if (!valid) errors.remoteIp = 'Must be an IPv4 address (e.g. 192.168.1.100)';
+  }
+  const remotePort = config.remotePort.trim();
+  if (remotePort) errors.remotePort = validatePort(remotePort);
+  const localPort = (config.localPort || '').trim();
+  if (localPort) errors.localPort = validatePort(localPort);
+  return errors;
+};
+
+const trimConfig = (config: NTNConfig): NTNConfig => ({
+  apn: config.apn.trim(),
+  remoteIp: config.remoteIp.trim(),
+  remotePort: config.remotePort.trim(),
+  localPort: (config.localPort || '').trim() || '55001',
+});
+
 const DEFAULT_CONFIG: NTNConfig = {
   apn: 'vpnus.mono',
   remoteIp: '172.31.79.129',
@@ -90,18 +133,28 @@ export const ConfigPanel: React.FC<ConfigPanelProps> = ({
     }
   };
 
+  const errors = validateNtnConfig(config);
+  const hasErrors = Object.values(errors).some(Boolean);
+  const isComplete = !!(config.apn.trim() && config.remoteIp.trim() && config.remotePort.trim());
+
   const handleApply = async () => {
     setApplyError(null);
-    if (!useDefault && (!config.apn || !config.remoteIp || !config.remotePort)) {
+    if (!isComplete) {
       setApplyError('Please fill in APN, Remote IP, and Remote Port');
       return;
     }
+    if (hasErrors) {
+      setApplyError('Please fix the highlighted fields');
+      return;
+    }
 
+    const cleaned = trimConfig(config);
     setIsApplying(true);
     try {
-      await onApplyConfig(config);
+      await onApplyConfig(cleaned);
+      setConfig(cleaned);
       if (!useDefault) {
-        saveConfig(config);
+        saveConfig(cleaned);
       }
       setShowReconnectPrompt(true);
     } catch (error) {
@@ -111,7 +164,15 @@ export const ConfigPanel: React.FC<ConfigPanelProps> = ({
     }
   };
 
-  const isFormValid = useDefault || (config.apn && config.remoteIp && config.remotePort);
+  const isFormValid = isComplete && !hasErrors;
+
+  const inputClass = (field: keyof NTNConfig) =>
+    `w-full border rounded px-2 py-1.5 text-sm focus:ring-1 focus:border-transparent ${
+      errors[field] ? 'border-red-500 focus:ring-red-500' : 'border-slate-600 focus:ring-blue-500'
+    } ${useDefault ? 'bg-slate-700 text-slate-500 cursor-not-allowed' : 'bg-slate-900 text-white'}`;
+
+  const fieldError = (field: keyof NTNConfig) =>
+    errors[field] ? <p className="text-xs text-red-400 mt-1">{errors[field]}</p> : null;
 
   return (
     <div className={`bg-slate-800/50 p-4 rounded-2xl border border-slate-700 backdrop-blur-sm ${className}`}>
@@ -162,12 +223,12 @@ export const ConfigPanel: React.FC<ConfigPanelProps> = ({
             type="text"
             value={config.apn}
             onChange={(e) => setConfig(prev => ({ ...prev, apn: e.target.value }))}
-            className={`w-full border border-slate-600 rounded px-2 py-1.5 text-sm focus:ring-1 focus:ring-blue-500 focus:border-transparent ${
-              useDefault ? 'bg-slate-700 text-slate-500 cursor-not-allowed' : 'bg-slate-900 text-white'
-            }`}
+            className={inputClass('apn')}
             placeholder="e.g., internet"
+            maxLength={APN_MAX_LEN}
             disabled={isApplying || useDefault}
           />
+          {fieldError('apn')}
         </div>
 
         <div>
@@ -178,12 +239,13 @@ export const ConfigPanel: React.FC<ConfigPanelProps> = ({
             type="text"
             value={config.remoteIp}
             onChange={(e) => setConfig(prev => ({ ...prev, remoteIp: e.target.value }))}
-            className={`w-full border border-slate-600 rounded px-2 py-1.5 text-sm focus:ring-1 focus:ring-blue-500 focus:border-transparent ${
-              useDefault ? 'bg-slate-700 text-slate-500 cursor-not-allowed' : 'bg-slate-900 text-white'
-            }`}
+            className={inputClass('remoteIp')}
             placeholder="192.168.1.100"
+            maxLength={15}
+            inputMode="decimal"
             disabled={isApplying || useDefault}
           />
+          {fieldError('remoteIp')}
         </div>
 
         <div className="grid grid-cols-2 gap-3">
@@ -195,12 +257,13 @@ export const ConfigPanel: React.FC<ConfigPanelProps> = ({
               type="text"
               value={config.remotePort}
               onChange={(e) => setConfig(prev => ({ ...prev, remotePort: e.target.value }))}
-              className={`w-full border border-slate-600 rounded px-2 py-1.5 text-sm focus:ring-1 focus:ring-blue-500 focus:border-transparent ${
-                useDefault ? 'bg-slate-700 text-slate-500 cursor-not-allowed' : 'bg-slate-900 text-white'
-              }`}
+              className={inputClass('remotePort')}
               placeholder="8080"
+              maxLength={5}
+              inputMode="numeric"
               disabled={isApplying || useDefault}
             />
+            {fieldError('remotePort')}
           </div>
 
           <div>
@@ -211,12 +274,13 @@ export const ConfigPanel: React.FC<ConfigPanelProps> = ({
               type="text"
               value={config.localPort || ''}
               onChange={(e) => setConfig(prev => ({ ...prev, localPort: e.target.value }))}
-              className={`w-full border border-slate-600 rounded px-2 py-1.5 text-sm focus:ring-1 focus:ring-blue-500 focus:border-transparent ${
-                useDefault ? 'bg-slate-700 text-slate-500 cursor-not-allowed' : 'bg-slate-900 text-white'
-              }`}
+              className={inputClass('localPort')}
               placeholder="55001"
+              maxLength={5}
+              inputMode="numeric"
               disabled={isApplying || useDefault}
             />
+            {fieldError('localPort')}
           </div>
         </div>
       </div>
